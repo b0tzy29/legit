@@ -18,9 +18,11 @@ Goal: loadable extension that can scrape a product page and show scraped data. N
   - Regex: `/\/dp\/[A-Z0-9]{10}/` and `/\/gp\/product\/[A-Z0-9]{10}/`
   - Manifest `matches` patterns cover amazon.com, amazon.co.uk, amazon.ca
 - [x] Extract product data from the page (`src/utils/scraper.js`)
-  - Title, ASIN, brand, price, category (breadcrumb), seller, ships-from, fulfilled-by
-  - Seller count, rating, review count, rating breakdown histogram
-  - Product description, bullet points (up to 8), review cards (up to 15)
+  - Title, ASIN, brand, price, listPrice (Was/sale price), category (breadcrumb)
+  - Seller, ships-from, fulfilled-by, seller count
+  - Rating, review count
+  - Product description, bullet points (up to 8), spec/tech table (key-value)
+  - Review cards (up to 15), product images (up to 4 full-size URLs)
   - Multiple selector fallbacks per field for Amazon DOM instability
 - [x] Pass scraped data from content script to service worker
   - `chrome.runtime.sendMessage({ type: 'ANALYZE_PRODUCT', payload: { productData } })`
@@ -47,21 +49,32 @@ Goal: loadable extension that can scrape a product page and show scraped data. N
 
 Goal: wire up Claude API end-to-end. Real AI analysis on real Amazon pages.
 
+**New detector model (scope pivot at end of Week 2):**
+Replaced the original 3-detector model (fake reviews, knockoff, sizing) with four listing
+deception detectors focused on what actually harms shoppers:
+
+1. **Same Factory** — is this a white-label generic sold under a made-up brand?
+2. **Price Manipulation** — is the "sale" price artificially inflated?
+3. **Image Forensics** — do product images deceive? (analyzed via Claude Vision)
+4. **Size Deception** — are dimensions buried or misleading?
+
 - [x] Connect service worker to Claude API via `src/api/claude.js`
-  - Structured output with `output_config.format` JSON schema
+  - Structured output with `output_config.format` JSON schema (4 detectors)
   - Prompt caching on the static system prompt (saves ~90% token cost on repeated calls)
   - Typed error handling: 401 → `INVALID_KEY`, 429 → `RATE_LIMIT`
   - `anthropic-dangerous-direct-browser-access: true` header required for browser-origin requests
+- [x] Claude Vision integration — product images analyzed in the same API call
+  - Up to 3 image URLs sent as `{type: 'image', source: {type: 'url', url}}` content blocks
+  - Amazon thumbnail URLs normalized to full-size by stripping size modifiers
 - [x] Render analysis results in the injected panel (`src/content/ui.js`)
-  - Overall verdict banner: Safe / Caution / Avoid with color coding
-  - Review authenticity section — score bar + verdict badge + signals list
-  - Product authenticity section — same structure
-  - Sizing section — boolean flag + concerns list + recommendation
+  - Overall verdict banner: Safe / Caution / Avoid with color coding (green/yellow/red)
+  - Four check rows with colored indicator dot + title + verdict label + summary + signals
+  - Size section shows `dimensions_plain` — human-readable size comparison
   - Data confidence indicator
   - Loading spinner while analysis runs
 - [x] 24-hour ASIN cache in `chrome.storage.local`
   - Avoids re-calling Claude for the same product within 24 hours
-  - Cache hit shows "Cached result" label in panel
+  - Cache hit shows "Cached result" label in panel; no API cost
 - [x] Error states in the panel
   - No API key → prompt user to open settings
   - Invalid key → clear error message
@@ -72,12 +85,14 @@ Goal: wire up Claude API end-to-end. Real AI analysis on real Amazon pages.
 - Webpack dev mode used `eval` source maps → banned by MV3 CSP → fixed with `devtool: cheap-module-source-map`
 - `api.anthropic.com` missing from `host_permissions` → CORS block → added to manifest
 - Anthropic requires `anthropic-dangerous-direct-browser-access: true` header for browser-origin fetches
+- Icon references in manifest pointed to non-existent files → removed
+- `dist/popup.css` not generated (nothing imported it) → added `import './popup.css'` to `popup.js`
 - Added **Test Key** button to popup for diagnosing API key issues independently of full analysis flow
 
 **Prompt tuning (end of Week 2):**
 - Original prompt was biased toward "caution" — reframed as fair assessment, not problem-finding
-- Explicit verdict calibration added: `safe` is the expected default for legitimate products
-- Well-known brands (Stanley, Nike, Apple, etc.) get explicit benefit of the doubt
+- Explicit verdict calibration: `safe` / `fair_price` / `looks_accurate` / `accurate` are the expected defaults for legitimate listings
+- Well-known brands get explicit benefit of the doubt
 - `max_tokens` reduced 2048 → 1024 to enforce concise output
 - Summaries locked to one sentence; signals capped at 3 per dimension
 - Needs more real-world testing across product categories before Week 3
@@ -104,7 +119,7 @@ Goal: surface real Reddit product recommendations with affiliate-tagged links, a
   - `addAffiliateTag(url, tag)` in `storage.js` already handles URL manipulation
   - Apply to all Amazon URLs before displaying
 - [ ] "Better Alternatives" panel section in `ui.js`
-  - Collapsible section below the three analysis dimensions
+  - Collapsible section below the four analysis checks
   - Each alternative: product name, why Reddit likes it, link to original Reddit thread, Amazon link with tag
 - [ ] Subreddit targeting by product category
   - Map breadcrumb category to relevant subreddits for tighter signal

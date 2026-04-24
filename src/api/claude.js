@@ -1,116 +1,117 @@
 // Claude API client for Legit extension.
 // Uses fetch directly (browser/service-worker compatible — no Node SDK needed).
-// Prompt caching is applied to the system prompt, which is static and expensive.
+// Prompt caching applied to the static system prompt.
 
 const ANTHROPIC_API_URL = 'https://api.anthropic.com/v1/messages';
 const MODEL = 'claude-sonnet-4-6';
 const MAX_TOKENS = 1024;
 
-// Static system prompt — cached on first request, re-used on subsequent calls
-// to the same endpoint within the 5-minute cache TTL.
-const SYSTEM_PROMPT = `You are Legit, a fair and accurate Amazon product analyst. \
-Your job is to give shoppers an honest assessment — most products from established \
-brands are fine, and you should say so clearly. Only flag real problems.
+const SYSTEM_PROMPT = `You are Legit, a listing deception detector for Amazon shoppers.
+You identify four types of deception. Be accurate and fair — most listings are not deceptive.
+
+## 1. Same Factory Detector
+Identify if this is a white-label generic sold under a made-up brand name.
+Red flags (need 2+ to flag):
+- Brand name is generic-sounding or appears only in the title, not verifiable elsewhere
+- Seller account appears new or unestablished
+- Product description is heavily templated / copy-paste generic
+- Specs are identical to well-known generic product patterns
+- Reviews mention "same as X brand" or "generic quality"
+Safe signals: established brand with verifiable presence, sold by the brand directly.
+
+## 2. Price Manipulation Detector
+Flag when a "sale" appears artificially constructed.
+Red flags:
+- "List Price" or "Was" price is dramatically higher than realistic market rate for this category
+- Percentage-off claim seems implausible (e.g., 70% off a commodity item)
+- The "sale" price is obviously the normal retail price and the "original" is invented
+If price history data is provided: flag when current price is within 10% of the 90-day average.
+
+## 3. Image Forensics
+Analyze the product images provided for deceptive staging.
+Red flags:
+- No scale reference objects anywhere (no hands, coins, or common objects to judge actual size)
+- Heavy CGI rendering or background removal that hides product texture or quality
+- Only lifestyle/mood shots — product never shown clearly on its own
+- Images appear inconsistent with stated dimensions or specs
+Safe signals: multiple clear product shots from different angles, scale references visible.
+
+## 4. Size Deception Detector
+Identify when dimensions are buried or presented to mislead.
+Tasks:
+- Extract stated dimensions and translate to a plain English comparison a human can picture
+  (e.g. "about the size of a paperback book", "roughly a soda can", "fits in a shirt pocket")
+- Scan review text for size complaint patterns
+Red flags:
+- Dimensions missing entirely from the listing
+- Metric-only measurements in a US-market listing with no inch conversion
+- Reviews consistently mention "smaller than expected", "not as pictured", "misleading photos"
 
 ## Verdict calibration
-- "safe" — established brand, normal review pattern, no red flags. This should be \
-  the most common verdict. Give it freely when the data supports it.
-- "caution" — specific, concrete concerns that a shopper should know about before \
-  buying. Requires at least two corroborating signals.
-- "avoid" — clear evidence of fake reviews, counterfeit product, or systematic \
-  misrepresentation. High bar. Don't use it lightly.
-
-## What actually matters for fake reviews
-Only flag when you see MULTIPLE of these together — one alone is not enough:
-- Spike of 5★ reviews with almost no 1-4★ (J-curve), especially on a new listing
-- Hundreds of reviews appearing within days of listing
-- Reviews that are generic and never mention the specific product
-- Many reviewers with zero other reviews or only 5★ histories
-
-## What actually matters for knockoffs
-- Price far below the brand's normal market rate AND sold by unknown third-party
-- Reviews explicitly saying "fake", "not the real brand", or "received wrong item"
-- Brand name only in the title; seller name is unrelated
-
-## What actually matters for sizing
-- Consistent pattern across many reviews (not one or two outliers)
-- Clear discrepancy between stated dimensions and what reviewers describe
+- "safe" / "fair_price" / "looks_accurate" / "accurate": no meaningful concerns. Default for legitimate listings.
+- "suspicious": 1-2 genuine concerns worth knowing before buying.
+- "likely_generic" / "likely_manipulated" / "likely_deceptive" / "likely_misleading": clear pattern of deception.
 
 ## Rules
-- Keep every summary to one short sentence.
-- Keep signals lists to the 2-3 most important points only.
-- Well-known brands (Stanley, Nike, Apple, etc.) sold at normal prices start with \
-  a strong presumption of authenticity — don't invent concerns.
-- If data is thin, report low confidence but don't inflate the risk verdict.`;
+- One sentence per summary. Max 3 signals per section.
+- Do not invent concerns for well-known brands at normal prices.
+- If data is missing for a dimension, say so briefly — do not inflate the verdict.`;
 
-// JSON schema for structured analysis output.
-// Using output_config.format instead of deprecated output_format.
 const ANALYSIS_OUTPUT_SCHEMA = {
   type: 'object',
   properties: {
-    fake_reviews: {
+    same_factory: {
       type: 'object',
       properties: {
-        score: {
-          type: 'number',
-          description: '0-100 risk score. 0 = clearly genuine, 100 = clearly fake.'
-        },
-        verdict: {
-          type: 'string',
-          enum: ['likely_genuine', 'suspicious', 'likely_fake']
-        },
-        signals: {
-          type: 'array',
-          items: { type: 'string' },
-          description: 'Up to 3 specific signals — red flags or notable positives'
-        },
+        verdict: { type: 'string', enum: ['likely_genuine', 'suspicious', 'likely_generic'] },
+        signals: { type: 'array', items: { type: 'string' }, description: 'Up to 3 signals' },
         summary: { type: 'string', description: 'One sentence.' }
       },
-      required: ['score', 'verdict', 'signals', 'summary'],
+      required: ['verdict', 'signals', 'summary'],
       additionalProperties: false
     },
-    knockoff: {
+    price_manipulation: {
       type: 'object',
       properties: {
-        score: {
-          type: 'number',
-          description: '0-100 risk score. 0 = clearly authentic, 100 = clearly knockoff.'
-        },
-        verdict: {
-          type: 'string',
-          enum: ['likely_genuine', 'suspicious', 'likely_knockoff']
-        },
-        signals: {
-          type: 'array',
-          items: { type: 'string' },
-          description: 'Up to 3 specific signals'
-        },
+        verdict: { type: 'string', enum: ['fair_price', 'suspicious', 'likely_manipulated'] },
+        signals: { type: 'array', items: { type: 'string' }, description: 'Up to 3 signals' },
         summary: { type: 'string', description: 'One sentence.' }
       },
-      required: ['score', 'verdict', 'signals', 'summary'],
+      required: ['verdict', 'signals', 'summary'],
       additionalProperties: false
     },
-    sizing: {
+    image_forensics: {
       type: 'object',
       properties: {
-        has_issues: { type: 'boolean' },
-        concerns: {
-          type: 'array',
-          items: { type: 'string' }
-        },
-        recommendation: { type: 'string' }
+        verdict: { type: 'string', enum: ['looks_accurate', 'suspicious', 'likely_deceptive'] },
+        signals: { type: 'array', items: { type: 'string' }, description: 'Up to 3 signals' },
+        summary: { type: 'string', description: 'One sentence.' }
       },
-      required: ['has_issues', 'concerns', 'recommendation'],
+      required: ['verdict', 'signals', 'summary'],
+      additionalProperties: false
+    },
+    size_deception: {
+      type: 'object',
+      properties: {
+        verdict: { type: 'string', enum: ['accurate', 'suspicious', 'likely_misleading'] },
+        signals: { type: 'array', items: { type: 'string' }, description: 'Up to 3 signals' },
+        summary: { type: 'string', description: 'One sentence.' },
+        dimensions_plain: {
+          type: 'string',
+          description: 'Dimensions in plain English (e.g. "about the size of a paperback book"). Empty string if no dimension data.'
+        }
+      },
+      required: ['verdict', 'signals', 'summary', 'dimensions_plain'],
       additionalProperties: false
     },
     overall_verdict: {
       type: 'string',
       enum: ['safe', 'caution', 'avoid'],
-      description: 'Top-line recommendation shown prominently in the UI'
+      description: 'Top-line verdict shown in the panel header'
     },
     overall_summary: {
       type: 'string',
-      description: 'One plain-English sentence explaining the verdict.'
+      description: 'One plain-English sentence explaining the overall verdict.'
     },
     data_confidence: {
       type: 'string',
@@ -118,23 +119,15 @@ const ANALYSIS_OUTPUT_SCHEMA = {
       description: 'How much data was available to make a reliable assessment'
     }
   },
-  required: [
-    'fake_reviews',
-    'knockoff',
-    'sizing',
-    'overall_verdict',
-    'overall_summary',
-    'data_confidence'
-  ],
+  required: ['same_factory', 'price_manipulation', 'image_forensics', 'size_deception', 'overall_verdict', 'overall_summary', 'data_confidence'],
   additionalProperties: false
 };
 
 /**
- * Analyze an Amazon product for quality signals.
- *
+ * Analyze an Amazon product for listing deception.
  * @param {import('../utils/scraper').ProductData} productData
- * @param {string} apiKey - Anthropic API key from extension settings
- * @returns {Promise<AnalysisResult>}
+ * @param {string} apiKey
+ * @returns {Promise<object>}
  */
 export async function analyzeProduct(productData, apiKey) {
   const body = {
@@ -144,9 +137,6 @@ export async function analyzeProduct(productData, apiKey) {
       {
         type: 'text',
         text: SYSTEM_PROMPT,
-        // Cache the system prompt — it never changes between requests.
-        // First call writes the cache (1.25x cost), subsequent calls within
-        // 5 minutes read from cache (~0.1x cost). See shared/prompt-caching.md.
         cache_control: { type: 'ephemeral' }
       }
     ],
@@ -159,7 +149,7 @@ export async function analyzeProduct(productData, apiKey) {
     messages: [
       {
         role: 'user',
-        content: formatProductForAnalysis(productData)
+        content: buildUserContent(productData)
       }
     ]
   };
@@ -183,7 +173,6 @@ export async function analyzeProduct(productData, apiKey) {
 
   const data = await response.json();
 
-  // Log cache hit rate to help debug caching behavior
   if (data.usage) {
     console.debug('[Legit] Claude usage:', {
       input: data.usage.input_tokens,
@@ -194,48 +183,68 @@ export async function analyzeProduct(productData, apiKey) {
   }
 
   const textBlock = data.content?.find(b => b.type === 'text');
-  if (!textBlock?.text) {
-    throw new Error('Unexpected response shape from Claude API');
-  }
+  if (!textBlock?.text) throw new Error('Unexpected response shape from Claude API');
 
   return JSON.parse(textBlock.text);
 }
 
-/** Formats scraped product data into a structured prompt for Claude. */
-function formatProductForAnalysis(p) {
+/**
+ * Build the user message content array — text data + product images.
+ * Images are sent as URL-type image blocks so Claude Vision can analyze them.
+ */
+function buildUserContent(p) {
+  const content = [];
+
+  content.push({ type: 'text', text: formatProductText(p) });
+
+  // Include up to 3 product images for image forensics
+  (p.images || []).slice(0, 3).forEach(url => {
+    content.push({ type: 'image', source: { type: 'url', url } });
+  });
+
+  content.push({
+    type: 'text',
+    text: 'Analyze this listing for all four types of deception described above.'
+  });
+
+  return content;
+}
+
+function formatProductText(p) {
   const reviewSample = (p.reviews || [])
-    .slice(0, 15)
-    .map(r => `  ★${r.rating} | ${r.date} | ${r.verified ? 'VP' : 'non-VP'} | "${r.text.slice(0, 250)}"`)
+    .slice(0, 12)
+    .map(r => `  ★${r.rating} | ${r.verified ? 'VP' : 'non-VP'} | "${r.text.slice(0, 200)}"`)
     .join('\n');
 
-  const breakdown = p.ratingBreakdown
-    ? Object.entries(p.ratingBreakdown)
-        .map(([stars, pct]) => `${stars}★: ${pct}`)
-        .join(', ')
-    : 'unknown';
+  const specs = p.specTable && Object.keys(p.specTable).length
+    ? Object.entries(p.specTable).map(([k, v]) => `  ${k}: ${v}`).join('\n')
+    : '(none)';
 
-  return `Analyze this Amazon product listing:
+  return `Amazon product listing to analyze:
 
 **Title**: ${p.title}
 **ASIN**: ${p.asin || 'unknown'}
 **Brand**: ${p.brand || 'unknown'}
 **Price**: ${p.price || 'unknown'}
+**List/Was price**: ${p.listPrice || 'not shown'}
 **Category**: ${p.category || 'unknown'}
 **Seller**: ${p.seller || 'unknown'}
 **Ships from**: ${p.shipsFrom || 'unknown'}
 **Fulfilled by**: ${p.fulfilledBy || 'unknown'}
-**Number of sellers**: ${p.sellerCount || 1}
+**Number of sellers on this listing**: ${p.sellerCount || 1}
 
-**Overall rating**: ${p.rating || 'unknown'} / 5 from ${p.reviewCount || 0} reviews
-**Rating breakdown**: ${breakdown}
+**Rating**: ${p.rating || 'unknown'} / 5 from ${p.reviewCount || 0} reviews
 
-**Product description**:
-${p.description || '(none provided)'}
+**Product specs / dimensions**:
+${specs}
 
-**Key features / bullets**:
+**Bullet points**:
 ${(p.bulletPoints || []).map(b => `- ${b}`).join('\n') || '(none)'}
 
-**Review sample** (${Math.min(p.reviews?.length || 0, 15)} of ${p.reviewCount || 0} total):
+**Description**:
+${p.description || '(none)'}
+
+**Review sample** (${Math.min(p.reviews?.length || 0, 12)} shown):
 ${reviewSample || '(no reviews available)'}`;
 }
 

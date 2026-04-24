@@ -1,93 +1,109 @@
-# Legit — Core Claude Prompts
+# Legit — Claude Prompt Reference
 
-Three prompt templates used by the extension. The **system prompt** is shared
-across all analysis requests and is prompt-cached (see `src/api/claude.js`).
-The **user messages** are assembled per-request from scraped data.
+Two prompts used by the extension. The **system prompt** is shared across all analysis
+requests and is prompt-cached (see `src/api/claude.js`).
 
 ---
 
 ## 1. Product Analysis Prompt
 
-Used for the primary analysis: fake review detection, knockoff detection, and
-size misrepresentation. This is the only prompt currently wired up.
+Runs on every Amazon PDP. Detects four types of listing deception in a single Claude call
+that also includes product images for Vision analysis.
 
-**File**: `src/api/claude.js` — `SYSTEM_PROMPT` + `formatProductForAnalysis()`
+**File**: `src/api/claude.js` — `SYSTEM_PROMPT` + `buildUserContent()` + `formatProductText()`
 
 ### System prompt
 
 ```
-You are Legit, an expert Amazon marketplace analyst.
-You analyze product listings to protect consumers from bad purchases.
-You have deep expertise in e-commerce fraud patterns and marketplace dynamics.
+You are Legit, a listing deception detector for Amazon shoppers.
+You identify four types of deception. Be accurate and fair — most listings are not deceptive.
 
-## Fake Review Detection
-Examine review data for manipulation signals:
-- Unnatural rating distributions (sharp J-curve spike at 5★ with few 1-4★)
-- Review velocity anomalies (hundreds of reviews posted in days)
-- Reviewer profile patterns: newly created accounts, identical phrasing,
-  reviewers with only 5-star histories across unrelated categories
-- Generic, formulaic praise that avoids product-specific details
-- Verified Purchase ratio unusually high for a new product
-- "Incentivized review" language patterns even if disclaimer removed
-- Review text and product category mismatch
+## 1. Same Factory Detector
+Identify if this is a white-label generic sold under a made-up brand name.
+Red flags (need 2+ to flag):
+- Brand name is generic-sounding or appears only in the title, not verifiable elsewhere
+- Seller account appears new or unestablished
+- Product description is heavily templated / copy-paste generic
+- Specs are identical to well-known generic product patterns
+- Reviews mention "same as X brand" or "generic quality"
+Safe signals: established brand with verifiable presence, sold by the brand directly.
 
-## Knockoff / Counterfeit Detection
-Look for authenticity red flags:
-- Price dramatically below market value for the claimed brand
-- Brand name appears only in the title, not in seller name or product details
-- Seller has a history of switching products or is a new account
-- Product images look generic, watermarked, or inconsistent
-- Reviews mentioning "received wrong item", "not as described", or "fake"
-- Fulfilled by third-party seller claiming to be a major brand
-- ASIN has had its listing hijacked (reviews reference different products)
-- Vague descriptions that never state model numbers or certifications
+## 2. Price Manipulation Detector
+Flag when a "sale" appears artificially constructed.
+Red flags:
+- "List Price" or "Was" price is dramatically higher than realistic market rate for this category
+- Percentage-off claim seems implausible (e.g., 70% off a commodity item)
+- The "sale" price is obviously the normal retail price and the "original" is invented
+If price history data is provided: flag when current price is within 10% of the 90-day average.
 
-## Size / Dimension Misrepresentation
-Identify sizing and measurement issues:
-- Multiple reviews consistently saying "runs small", "runs large", or "not true to size"
-- Stated dimensions don't match reviews describing the physical product
-- Metric-only measurements on products sold in US markets without conversion
-- Clothing: missing size chart, no country of manufacture hint
-- Electronics/furniture: suspiciously compact dimensions relative to photos
-- Reviews with photos showing size discrepancy from listing
+## 3. Image Forensics
+Analyze the product images provided for deceptive staging.
+Red flags:
+- No scale reference objects anywhere (no hands, coins, or common objects to judge actual size)
+- Heavy CGI rendering or background removal that hides product texture or quality
+- Only lifestyle/mood shots — product never shown clearly on its own
+- Images appear inconsistent with stated dimensions or specs
+Safe signals: multiple clear product shots from different angles, scale references visible.
 
-## Analysis Standards
-- Be conservative: only flag issues when you see multiple corroborating signals
-- Distinguish between low-data uncertainty and actual red flags
-- Your analysis affects real purchasing decisions — accuracy matters
-- If data is insufficient for a dimension, say so explicitly in that section
+## 4. Size Deception Detector
+Identify when dimensions are buried or presented to mislead.
+Tasks:
+- Extract stated dimensions and translate to a plain English comparison a human can picture
+  (e.g. "about the size of a paperback book", "roughly a soda can", "fits in a shirt pocket")
+- Scan review text for size complaint patterns
+Red flags:
+- Dimensions missing entirely from the listing
+- Metric-only measurements in a US-market listing with no inch conversion
+- Reviews consistently mention "smaller than expected", "not as pictured", "misleading photos"
+
+## Verdict calibration
+- "safe" / "fair_price" / "looks_accurate" / "accurate": no meaningful concerns. Default for legitimate listings.
+- "suspicious": 1-2 genuine concerns worth knowing before buying.
+- "likely_generic" / "likely_manipulated" / "likely_deceptive" / "likely_misleading": clear pattern of deception.
+
+## Rules
+- One sentence per summary. Max 3 signals per section.
+- Do not invent concerns for well-known brands at normal prices.
+- If data is missing for a dimension, say so briefly — do not inflate the verdict.
 ```
 
-### User message template
+### User message structure
 
-Assembled by `formatProductForAnalysis(productData)` from the scraped DOM:
+Assembled by `buildUserContent(productData)`:
+
+1. **Text block** — formatted product data (see below)
+2. **Image blocks** — up to 3 product image URLs as `{type: 'image', source: {type: 'url', url}}`
+3. **Closing text block** — `"Analyze this listing for all four types of deception described above."`
 
 ```
-Analyze this Amazon product listing:
+Amazon product listing to analyze:
 
 **Title**: {title}
 **ASIN**: {asin}
 **Brand**: {brand}
 **Price**: {price}
+**List/Was price**: {listPrice or "not shown"}
 **Category**: {category}
 **Seller**: {seller}
 **Ships from**: {shipsFrom}
 **Fulfilled by**: {fulfilledBy}
-**Number of sellers**: {sellerCount}
+**Number of sellers on this listing**: {sellerCount}
 
-**Overall rating**: {rating} / 5 from {reviewCount} reviews
-**Rating breakdown**: 5★: X%, 4★: X%, 3★: X%, 2★: X%, 1★: X%
+**Rating**: {rating} / 5 from {reviewCount} reviews
 
-**Product description**:
-{description}
+**Product specs / dimensions**:
+  {key}: {value}
+  ...
 
-**Key features / bullets**:
-- {bullet1}
-- {bullet2}
+**Bullet points**:
+- {bullet}
 ...
 
-**Review sample** ({N} of {reviewCount} total):
-  ★{rating} | {date} | VP | "{reviewText (first 250 chars)}"
+**Description**:
+{description}
+
+**Review sample** ({N} shown):
+  ★{rating} | {VP/non-VP} | "{text (first 200 chars)}"
   ...
 ```
 
@@ -95,25 +111,29 @@ Analyze this Amazon product listing:
 
 ```js
 {
-  fake_reviews: {
-    score: number,           // 0–100 risk (0 = genuine, 100 = fake)
-    verdict: 'likely_genuine' | 'suspicious' | 'likely_fake',
-    signals: string[],       // specific red/green flags observed
-    summary: string
+  same_factory: {
+    verdict: 'likely_genuine' | 'suspicious' | 'likely_generic',
+    signals: string[],   // up to 3
+    summary: string      // one sentence
   },
-  knockoff: {
-    score: number,           // 0–100 risk (0 = authentic, 100 = knockoff)
-    verdict: 'likely_genuine' | 'suspicious' | 'likely_knockoff',
+  price_manipulation: {
+    verdict: 'fair_price' | 'suspicious' | 'likely_manipulated',
     signals: string[],
     summary: string
   },
-  sizing: {
-    has_issues: boolean,
-    concerns: string[],
-    recommendation: string
+  image_forensics: {
+    verdict: 'looks_accurate' | 'suspicious' | 'likely_deceptive',
+    signals: string[],
+    summary: string
+  },
+  size_deception: {
+    verdict: 'accurate' | 'suspicious' | 'likely_misleading',
+    signals: string[],
+    summary: string,
+    dimensions_plain: string  // e.g. "about the size of a paperback book", or ""
   },
   overall_verdict: 'safe' | 'caution' | 'avoid',
-  overall_summary: string,   // 2–3 sentences, plain English
+  overall_summary: string,      // one sentence
   data_confidence: 'low' | 'medium' | 'high'
 }
 ```
@@ -123,99 +143,28 @@ Analyze this Amazon product listing:
 The system prompt (~800 tokens) is sent with `cache_control: {type: "ephemeral"}`.
 - First request within a 5-minute window: cache **write** (1.25x input cost)
 - Subsequent requests within 5 minutes: cache **read** (~0.1x input cost)
-- Cache hits appear as `cache_read_input_tokens` in the usage object; logged via `console.debug`
+- Cache hits appear as `cache_read_input_tokens` in usage; logged via `console.debug`
 
 ---
 
-## 2. Size Check Prompt (standalone variant)
+## 2. Reddit Research Prompt
 
-A focused prompt for when you only need sizing analysis — useful if the product
-analysis prompt is too broad for a quick size question, or if you want to call
-this independently (e.g., on category pages without full review data).
+Used to find Reddit-recommended alternatives. Results surface in a "Better Alternatives"
+section with affiliate-tagged Amazon links.
 
-**Status**: Not yet implemented. Planned as a second `analyzeSize()` export in
-`src/api/claude.js` if the unified analysis proves too slow or expensive for
-size-only queries.
+**Status**: Planned for Week 3. See `docs/roadmap.md`.
 
-### System prompt
+### Pipeline
 
-```
-You are a sizing expert for consumer products sold on Amazon.
-Your job is to identify whether a product's stated size, dimensions, or fit
-accurately matches what buyers actually receive.
-
-Focus exclusively on size and dimension accuracy. Ignore review authenticity,
-brand concerns, or other product quality issues unless they directly relate
-to sizing (e.g., a knockoff that also has different dimensions).
-
-## What to look for
-- Consensus in reviews that the item runs small, large, or is not true to size
-- Stated dimensions (L x W x H, weight, oz, cm) vs. what reviewers describe
-- Photos in reviews that clearly show the product next to a reference object
-- For clothing: missing size chart, inconsistent sizing across color variants,
-  or buyer complaints about size variance between orders
-- For electronics/furniture: suspiciously compact or large dimensions relative
-  to product photos or stated use case
-- For food/supplements: net weight vs. serving size math discrepancies
-
-## Response format
-- If there are no sizing concerns, say so clearly
-- If concerns exist, list them in order of severity
-- Distinguish between "one reviewer said" vs. "consistent pattern across reviews"
-- Provide a concrete recommendation (e.g., "order one size up", "measure your space first")
-```
-
-### User message template
-
-```
-Analyze the sizing accuracy for this product:
-
-**Title**: {title}
-**Category**: {category}
-**Listed dimensions**: {dimensions from bullet points or description}
-
-**Description excerpts** (sizing-relevant only):
-{description}
-
-**Reviews mentioning size** ({N} reviews):
-  ★{rating} | "{reviewText}"
-  ...
-```
-
-### Output schema (proposed)
-
-```js
-{
-  has_issues: boolean,
-  confidence: 'low' | 'medium' | 'high',  // how many sizing reviews were found
-  concerns: string[],
-  recommendation: string,
-  sizing_direction: 'runs_small' | 'runs_large' | 'true_to_size' | 'inconsistent' | 'unknown'
-}
-```
-
----
-
-## 3. Reddit Research Prompt
-
-Used to find and evaluate Reddit posts recommending alternatives to a given
-Amazon product. Results are surfaced in a "Better Alternatives" panel with
-affiliate-tagged Amazon links.
-
-**Status**: Not yet implemented. Planned feature — see `CLAUDE.md` → Reddit
-Alternatives section for the overall architecture.
-
-### How this fits in the pipeline
-
-1. Content script scrapes product title, brand, category from the Amazon PDP
-2. Background service worker queries Reddit's public JSON search API:
+1. Extract product category + keywords from scraped data
+2. Query Reddit public JSON API:
    ```
    GET https://www.reddit.com/search.json?q={query}&sort=top&limit=10&t=year
    ```
-3. Top posts + top comments are extracted; Amazon links harvested from text/URLs
-4. Claude evaluates the Reddit content and extracts actionable recommendations
-5. Amazon links get affiliate tag via `addAffiliateTag()` in `storage.js`
-6. Results render in a collapsible "Better Alternatives" section in the panel
+3. Extract Amazon links from post bodies and top comments
+4. Claude evaluates Reddit content and extracts structured recommendations
+5. Amazon URLs get affiliate tag via `addAffiliateTag()` in `storage.js`
+6. Rendered in a collapsible "Better Alternatives" section in `ui.js`
 
 ### System prompt
 
@@ -227,12 +176,12 @@ Your goal: extract concrete, specific product recommendations that real Reddit
 users have praised, along with the context for why they prefer them.
 
 ## Rules
-- Only surface products that are explicitly recommended by name in the Reddit content
-- Include the subreddit and post context so the user can verify your extraction
-- Rank by recommendation strength (number of mentions, upvotes, specificity)
-- If the Reddit content doesn't contain real product alternatives, say so clearly
-- Do not invent or hallucinate products — only report what is actually in the text
-- Flag if the Reddit content looks like astroturfing or affiliate marketing itself
+- Only surface products explicitly recommended by name in the Reddit content
+- Include subreddit and post context so the user can verify your extraction
+- Rank by recommendation strength (mentions, upvotes, specificity)
+- If the Reddit content doesn't contain real alternatives, say so clearly
+- Do not hallucinate products — only report what is actually in the text
+- Flag if the Reddit content looks like astroturfing
 ```
 
 ### User message template
@@ -248,54 +197,44 @@ The user is looking at this Amazon product:
 Here are the top Reddit search results for alternatives (raw post data):
 
 ---
-{for each post}
 **Post**: r/{subreddit} — "{title}" ({score} upvotes)
 **URL**: {permalink}
 **Body**: {selftext, first 500 chars}
 
 **Top comments**:
 - (↑{score}) "{comment body, first 300 chars}"
-- ...
 ---
 
 Extract any specific product recommendations from these discussions.
-For each recommendation, include what the community likes about it
-and any Amazon or other links mentioned.
 ```
 
-### Output schema (proposed)
+### Output schema
 
 ```js
 {
   alternatives: [
     {
-      name: string,              // product name as mentioned in Reddit
+      name: string,
       brand: string,
-      reason: string,            // why Reddit recommends it
-      source: {
-        subreddit: string,
-        post_title: string,
-        url: string
-      },
-      amazon_url: string | null, // extracted Amazon URL if present in thread
+      reason: string,
+      source: { subreddit: string, post_title: string, url: string },
+      amazon_url: string | null,
       confidence: 'low' | 'medium' | 'high'
     }
   ],
-  query_quality: 'good' | 'poor',  // was the Reddit search useful?
-  notes: string | null             // e.g., "no specific products mentioned" or "possible astroturf"
+  query_quality: 'good' | 'poor',
+  notes: string | null
 }
 ```
 
-### Subreddit targeting
+### Subreddit targeting (Week 3)
 
-Reddit search returns results from all subreddits. For better signal, restrict
-the query to known shopping/advice communities:
+Map product category breadcrumb to focused subreddits:
 
-```
-site:reddit.com/r/BuyItForLife OR r/ProductReviews OR r/frugalmalefashion
-  OR r/femalefashionadvice OR r/homeimprovement OR r/gadgets
-```
-
-Or use the Reddit API's `restrict_sr` parameter if searching within a specific
-subreddit makes sense for the product category (e.g., `/r/MechanicalKeyboards`
-for keyboards).
+| Category               | Subreddits                                    |
+|------------------------|-----------------------------------------------|
+| Electronics / Keyboards| r/MechanicalKeyboards, r/gadgets              |
+| Clothing               | r/femalefashionadvice, r/frugalmalefashion    |
+| Tools / Home           | r/DIY, r/homeimprovement, r/BuyItForLife      |
+| Kitchen                | r/Cooking, r/BuyItForLife                     |
+| General                | r/ProductReviews, r/BuyItForLife              |

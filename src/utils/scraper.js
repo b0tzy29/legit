@@ -8,6 +8,7 @@
  * @property {string|null} asin
  * @property {string|null} brand
  * @property {string|null} price
+ * @property {string|null} listPrice   - "Was" / "List Price" shown for sale items
  * @property {string|null} category
  * @property {string|null} seller
  * @property {string|null} shipsFrom
@@ -15,27 +16,27 @@
  * @property {number} sellerCount
  * @property {number|null} rating
  * @property {number} reviewCount
- * @property {Object|null} ratingBreakdown
+ * @property {Object|null} specTable   - key/value pairs from the product spec table
  * @property {string|null} description
  * @property {string[]} bulletPoints
+ * @property {string[]} images         - full-size product image URLs (up to 4)
  * @property {Review[]} reviews
  */
 
 /**
  * @typedef {Object} Review
  * @property {number} rating
- * @property {string} date
  * @property {boolean} verified
  * @property {string} text
  */
 
-/** Scrape all available product data from the current Amazon PDP. */
 export function scrapeProductPage() {
   return {
     title: scrapeTitle(),
     asin: scrapeAsin(),
     brand: scrapeBrand(),
     price: scrapePrice(),
+    listPrice: scrapeListPrice(),
     category: scrapeBreadcrumb(),
     seller: scrapeSeller(),
     shipsFrom: scrapeShipsFrom(),
@@ -43,9 +44,10 @@ export function scrapeProductPage() {
     sellerCount: scrapeSellerCount(),
     rating: scrapeRating(),
     reviewCount: scrapeReviewCount(),
-    ratingBreakdown: scrapeRatingBreakdown(),
+    specTable: scrapeSpecTable(),
     description: scrapeDescription(),
     bulletPoints: scrapeBulletPoints(),
+    images: scrapeImages(),
     reviews: scrapeReviews(),
   };
 }
@@ -55,11 +57,8 @@ function scrapeTitle() {
 }
 
 function scrapeAsin() {
-  // Try the canonical ASIN field first
   const el = document.querySelector('#ASIN');
   if (el) return el.value;
-
-  // Fall back to URL parsing
   const m = location.pathname.match(/\/dp\/([A-Z0-9]{10})/);
   return m ? m[1] : null;
 }
@@ -79,6 +78,17 @@ function scrapePrice() {
     text('#priceblock_ourprice') ||
     text('#priceblock_dealprice') ||
     text('.a-price-whole') ||
+    null
+  );
+}
+
+function scrapeListPrice() {
+  // "Was" price / List Price shown when an item is on sale
+  return (
+    text('.a-text-price .a-offscreen') ||
+    text('#listPrice') ||
+    text('.basisPrice .a-offscreen') ||
+    text('[data-a-strike="true"] .a-offscreen') ||
     null
   );
 }
@@ -119,14 +129,8 @@ function scrapeFulfilledBy() {
       if (td) return td.textContent.trim();
     }
   }
-
-  // Amazon fulfillment badge
-  if (document.querySelector('.offer-display-feature-text-message')) {
-    const msg = text('.offer-display-feature-text-message');
-    if (msg) return msg;
-  }
-
-  return null;
+  const msg = text('.offer-display-feature-text-message');
+  return msg || null;
 }
 
 function scrapeSellerCount() {
@@ -139,8 +143,7 @@ function scrapeSellerCount() {
 function scrapeRating() {
   const el = document.querySelector('#acrPopover');
   if (el) {
-    const title = el.getAttribute('title') || '';
-    const m = title.match(/([\d.]+)/);
+    const m = (el.getAttribute('title') || '').match(/([\d.]+)/);
     if (m) return parseFloat(m[1]);
   }
   const span = document.querySelector('.a-icon-alt');
@@ -158,21 +161,35 @@ function scrapeReviewCount() {
   return m ? parseInt(m[1], 10) : 0;
 }
 
-function scrapeRatingBreakdown() {
-  const rows = document.querySelectorAll('.histogram-rating-table-row, [data-hook="rating-histogram-row"]');
-  if (!rows.length) return null;
+/** Scrapes the product spec/tech table — dimensions, materials, model numbers, etc. */
+function scrapeSpecTable() {
+  const specs = {};
 
-  const breakdown = {};
+  const rows = document.querySelectorAll(
+    '#productDetails_techSpec_section_1 tr, ' +
+    '#productDetails_techSpec_section_2 tr, ' +
+    '#productDetails_db_sections tr, ' +
+    '.prodDetTable tr'
+  );
+
   rows.forEach(row => {
-    const label = row.querySelector('.a-text-left, [data-hook="rating-histogram-cell"]');
-    const pct = row.querySelector('.a-text-right a, [data-hook="percentage"]');
-    if (label && pct) {
-      const stars = label.textContent.trim().replace(' star', '');
-      breakdown[stars] = pct.textContent.trim();
+    const label = row.querySelector('th')?.textContent?.trim();
+    const value = row.querySelector('td')?.textContent?.trim().replace(/\s+/g, ' ');
+    if (label && value) specs[label] = value;
+  });
+
+  // Also pull from detail bullets (older Amazon layout)
+  const bullets = document.querySelectorAll('#detail-bullets .a-list-item');
+  bullets.forEach(item => {
+    const parts = item.textContent.trim().split(':');
+    if (parts.length >= 2) {
+      const key = parts[0].trim();
+      const val = parts.slice(1).join(':').trim();
+      if (key && val && !specs[key]) specs[key] = val;
     }
   });
 
-  return Object.keys(breakdown).length ? breakdown : null;
+  return Object.keys(specs).length ? specs : null;
 }
 
 function scrapeDescription() {
@@ -192,21 +209,50 @@ function scrapeBulletPoints() {
     .slice(0, 8);
 }
 
-/** Scrapes the visible review cards on the product page (typically 8-10). */
+/**
+ * Scrapes product image URLs.
+ * Amazon thumbnails contain size modifiers (e.g. ._AC_SY355_) — strip them
+ * to get full-size images suitable for Claude Vision.
+ */
+function scrapeImages() {
+  const seen = new Set();
+  const images = [];
+
+  function addImage(url) {
+    if (!url || url.startsWith('data:')) return;
+    // Strip Amazon size/crop modifiers to get full-resolution image
+    const full = url.replace(/\._[A-Za-z0-9_,]+_\./, '.');
+    if (!seen.has(full)) {
+      seen.add(full);
+      images.push(full);
+    }
+  }
+
+  // Main product image
+  const main = document.querySelector('#landingImage, #imgBlkFront');
+  if (main?.src) addImage(main.src);
+
+  // High-res source from data attribute
+  if (main?.dataset?.oldHires) addImage(main.dataset.oldHires);
+
+  // Thumbnail strip
+  document.querySelectorAll('#altImages .a-button-thumbnail img, #imageBlock img').forEach(img => {
+    addImage(img.src || img.dataset?.src);
+  });
+
+  return images.slice(0, 4);
+}
+
 function scrapeReviews() {
   const cards = document.querySelectorAll('[data-hook="review"]');
   return Array.from(cards).map(card => {
     const ratingEl = card.querySelector('[data-hook="review-star-rating"] .a-icon-alt, .review-rating .a-icon-alt');
-    const ratingText = ratingEl ? ratingEl.textContent : '0';
-    const ratingMatch = ratingText.match(/([\d.]+)/);
-
-    const dateEl = card.querySelector('[data-hook="review-date"]');
+    const ratingMatch = (ratingEl?.textContent || '0').match(/([\d.]+)/);
     const verifiedEl = card.querySelector('[data-hook="avp-badge"]');
     const bodyEl = card.querySelector('[data-hook="review-body"] span');
 
     return {
       rating: ratingMatch ? parseFloat(ratingMatch[1]) : 0,
-      date: dateEl ? dateEl.textContent.replace('Reviewed in', '').trim() : 'unknown',
       verified: !!verifiedEl,
       text: bodyEl ? bodyEl.textContent.trim() : ''
     };

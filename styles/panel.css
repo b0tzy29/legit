@@ -17,7 +17,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  background: #1d4ed8;
+  background: #111827;
   color: white;
   padding: 10px 14px;
 }
@@ -31,7 +31,7 @@
 .legit-close {
   background: none;
   border: none;
-  color: rgba(255,255,255,.8);
+  color: rgba(255,255,255,.7);
   font-size: 20px;
   cursor: pointer;
   line-height: 1;
@@ -47,41 +47,75 @@
   padding: 12px 14px;
 }
 .legit-verdict strong { font-size: 15px; }
-.legit-summary { margin-top: 6px; font-size: 13px; line-height: 1.4; color: #374151; }
-.legit-cached { color: #9ca3af; font-size: 11px; }
+.legit-summary { margin: 6px 0 0; font-size: 13px; line-height: 1.4; color: #374151; }
+.legit-cached { display: block; margin-top: 4px; color: #9ca3af; font-size: 11px; }
 
-/* Analysis sections */
-.legit-section { border-top: 1px solid #f3f4f6; padding-top: 10px; }
-.legit-section h4 { font-size: 13px; font-weight: 600; margin-bottom: 6px; color: #374151; }
-
-.legit-score-row {
+/* Check list */
+.legit-checks {
   display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 6px;
-}
-.legit-score-bar-bg {
-  flex: 1;
-  height: 6px;
-  background: #e5e7eb;
-  border-radius: 3px;
+  flex-direction: column;
+  gap: 1px;
+  background: #f3f4f6;
+  border-radius: 6px;
   overflow: hidden;
 }
-.legit-score-bar {
-  height: 100%;
-  border-radius: 3px;
-  transition: width .3s;
-}
-.legit-verdict-badge { font-size: 12px; font-weight: 600; white-space: nowrap; }
 
-.legit-section-summary { font-size: 12px; color: #4b5563; line-height: 1.4; margin-bottom: 4px; }
+.legit-check {
+  background: #ffffff;
+  padding: 10px 12px;
+}
+
+.legit-check-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+/* Colored indicator dot */
+.legit-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.legit-dot--green  { background: #16a34a; }
+.legit-dot--yellow { background: #d97706; }
+.legit-dot--red    { background: #dc2626; }
+
+.legit-check-title {
+  font-weight: 600;
+  font-size: 13px;
+  color: #111827;
+  flex: 1;
+}
+
+.legit-check-verdict {
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.legit-check-summary {
+  font-size: 12px;
+  color: #4b5563;
+  line-height: 1.4;
+  margin: 0 0 4px;
+}
 
 .legit-signals {
   margin: 4px 0 0 16px;
   padding: 0;
   font-size: 12px;
-  color: #4b5563;
+  color: #6b7280;
   line-height: 1.5;
+}
+
+.legit-dimensions {
+  font-size: 12px;
+  color: #6b7280;
+  font-style: italic;
+  margin: 4px 0 0;
 }
 
 .legit-confidence {
@@ -102,7 +136,7 @@
   width: 18px;
   height: 18px;
   border: 2px solid #e5e7eb;
-  border-top-color: #1d4ed8;
+  border-top-color: #111827;
   border-radius: 50%;
   animation: legit-spin .7s linear infinite;
   flex-shrink: 0;
