@@ -74,12 +74,25 @@ Goal: wire up Claude API end-to-end. Real AI analysis on real Amazon pages.
 - Anthropic requires `anthropic-dangerous-direct-browser-access: true` header for browser-origin fetches
 - Added **Test Key** button to popup for diagnosing API key issues independently of full analysis flow
 
+**Prompt tuning (end of Week 2):**
+- Original prompt was biased toward "caution" — reframed as fair assessment, not problem-finding
+- Explicit verdict calibration added: `safe` is the expected default for legitimate products
+- Well-known brands (Stanley, Nike, Apple, etc.) get explicit benefit of the doubt
+- `max_tokens` reduced 2048 → 1024 to enforce concise output
+- Summaries locked to one sentence; signals capped at 3 per dimension
+- Needs more real-world testing across product categories before Week 3
+
+**Business setup completed:**
+- Amazon Associates account registered; affiliate tag `legit020-20` ready
+- GitHub repo live: https://github.com/b0tzy29/legit
+
 ---
 
-## Week 3 — Reddit Alternatives
+## Week 3 — Reddit Alternatives + Prompt Polish
 
-Goal: surface real Reddit product recommendations with affiliate-tagged links.
+Goal: surface real Reddit product recommendations with affiliate-tagged links, and dial in the analysis quality across more product categories.
 
+- [ ] Additional prompt tuning based on real-world testing (carry-over from Week 2)
 - [ ] Reddit search integration
   - Query `reddit.com/search.json?q={keywords}&sort=top&t=year&limit=10`
   - No OAuth needed for public search

@@ -39,7 +39,16 @@ styles/
 
 **Model**: `claude-sonnet-4-6`
 
-**Prompt caching**: The `SYSTEM_PROMPT` constant (~800 tokens) is sent with `cache_control: {type: "ephemeral"}` on every request. First call writes the cache (1.25x cost); subsequent calls within 5 minutes read from cache (~0.1x). Cache hits are logged via `console.debug` and visible in usage: `cache_read_input_tokens`.
+**Prompt caching**: The `SYSTEM_PROMPT` is sent with `cache_control: {type: "ephemeral"}` on every request. First call writes the cache (1.25x cost); subsequent calls within 5 minutes read from cache (~0.1x). Cache hits visible in `usage.cache_read_input_tokens`.
+
+**max_tokens**: 1024 — intentionally low to keep responses concise. Don't raise without good reason.
+
+**Prompt design principles** (hard-won from testing):
+- Framed as "fair assessment", not "find problems" — avoids bias toward caution verdicts
+- Explicit verdict calibration: `safe` should be the most common outcome for legitimate products
+- Well-known brands start with a strong presumption of authenticity
+- Summaries locked to one sentence; signals capped at 3 per section
+- Requires multiple corroborating signals before escalating verdict
 
 **Structured output**: Uses `output_config.format` with a JSON schema (`ANALYSIS_OUTPUT_SCHEMA`) — not the deprecated `output_format`. The schema enforces three analysis dimensions + a top-level verdict:
 
@@ -126,7 +135,10 @@ Reddit's API is free for read-only use (no OAuth needed for public search).
 - Monetization checkpoint before calling API
 
 ## Affiliate Link Implementation
-`addAffiliateTag(url, tag)` in `storage.js` adds `?tag=YOURTAG` to any Amazon URL. When recommending Reddit alternatives, all Amazon URLs get this tag applied before display. Amazon Attribution or Associates program required.
+`addAffiliateTag(url, tag)` in `storage.js` adds `?tag=YOURTAG` to any Amazon URL. When recommending Reddit alternatives, all Amazon URLs get this tag applied before display.
+
+**Affiliate tag**: `legit020-20` (Amazon Associates account registered; enter this in popup settings).
+Amazon Associates account is set up. Monetization activates when Reddit alternatives (Week 3) ships.
 
 ## Docs
 - `docs/roadmap.md` — week-by-week build plan with checkboxes; update as each item ships

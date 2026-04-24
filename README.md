@@ -9,7 +9,7 @@ Chrome extension that analyzes Amazon product pages for fake reviews, knockoffs,
 - **Size misrepresentation** — review consensus on fit/dimensions vs. stated specs
 - **Reddit alternatives** *(Week 3)* — surfaces community-recommended products with Amazon affiliate links
 
-**Status:** Weeks 1 & 2 complete — extension loads, scrapes, calls Claude, and renders analysis on live Amazon pages.
+**Status:** Weeks 1 & 2 complete — extension loads, scrapes, calls Claude, and renders analysis on live Amazon pages. Prompt tuning in progress; Reddit alternatives next.
 
 ## Quick start (development)
 
