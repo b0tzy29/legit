@@ -1,0 +1,112 @@
+/* Legit analysis panel — injected into Amazon product pages */
+
+#legit-panel {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-size: 13px;
+  color: #111827;
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  box-shadow: 0 2px 8px rgba(0,0,0,.08);
+  margin: 16px 0;
+  max-width: 600px;
+  overflow: hidden;
+}
+
+.legit-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: #1d4ed8;
+  color: white;
+  padding: 10px 14px;
+}
+
+.legit-logo {
+  font-weight: 700;
+  font-size: 15px;
+  letter-spacing: -.3px;
+}
+
+.legit-close {
+  background: none;
+  border: none;
+  color: rgba(255,255,255,.8);
+  font-size: 20px;
+  cursor: pointer;
+  line-height: 1;
+  padding: 0 4px;
+}
+.legit-close:hover { color: white; }
+
+.legit-body { padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+
+/* Verdict banner */
+.legit-verdict {
+  border-radius: 6px;
+  padding: 12px 14px;
+}
+.legit-verdict strong { font-size: 15px; }
+.legit-summary { margin-top: 6px; font-size: 13px; line-height: 1.4; color: #374151; }
+.legit-cached { color: #9ca3af; font-size: 11px; }
+
+/* Analysis sections */
+.legit-section { border-top: 1px solid #f3f4f6; padding-top: 10px; }
+.legit-section h4 { font-size: 13px; font-weight: 600; margin-bottom: 6px; color: #374151; }
+
+.legit-score-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+.legit-score-bar-bg {
+  flex: 1;
+  height: 6px;
+  background: #e5e7eb;
+  border-radius: 3px;
+  overflow: hidden;
+}
+.legit-score-bar {
+  height: 100%;
+  border-radius: 3px;
+  transition: width .3s;
+}
+.legit-verdict-badge { font-size: 12px; font-weight: 600; white-space: nowrap; }
+
+.legit-section-summary { font-size: 12px; color: #4b5563; line-height: 1.4; margin-bottom: 4px; }
+
+.legit-signals {
+  margin: 4px 0 0 16px;
+  padding: 0;
+  font-size: 12px;
+  color: #4b5563;
+  line-height: 1.5;
+}
+
+.legit-confidence {
+  font-size: 11px;
+  color: #9ca3af;
+  text-align: right;
+}
+
+/* Loading */
+.legit-loading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+  color: #6b7280;
+}
+.legit-spinner {
+  width: 18px;
+  height: 18px;
+  border: 2px solid #e5e7eb;
+  border-top-color: #1d4ed8;
+  border-radius: 50%;
+  animation: legit-spin .7s linear infinite;
+  flex-shrink: 0;
+}
+@keyframes legit-spin { to { transform: rotate(360deg); } }
+
+.legit-error { color: #dc2626; font-size: 13px; padding: 4px 0; }

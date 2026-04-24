@@ -1,0 +1,38 @@
+{
+  "manifest_version": 3,
+  "name": "Legit",
+  "version": "0.1.0",
+  "description": "Analyze Amazon product pages for fake reviews, knockoffs, and sizing issues — and find better alternatives from Reddit.",
+  "permissions": [
+    "activeTab",
+    "storage",
+    "scripting",
+    "tabs"
+  ],
+  "host_permissions": [
+    "*://*.amazon.com/*",
+    "*://*.amazon.co.uk/*",
+    "*://*.amazon.ca/*",
+    "https://api.anthropic.com/*"
+  ],
+  "background": {
+    "service_worker": "dist/background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "*://*.amazon.com/dp/*",
+        "*://*.amazon.com/gp/product/*",
+        "*://*.amazon.com/*/dp/*",
+        "*://*.amazon.co.uk/dp/*",
+        "*://*.amazon.ca/dp/*"
+      ],
+      "js": ["dist/content.js"],
+      "css": ["dist/panel.css"],
+      "run_at": "document_idle"
+    }
+  ],
+  "action": {
+    "default_popup": "popup.html"
+  }
+}

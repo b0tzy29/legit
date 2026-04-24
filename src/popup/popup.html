@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Legit Settings</title>
+  <link rel="stylesheet" href="dist/popup.css">
+</head>
+<body>
+  <div class="popup">
+    <header class="popup-header">
+      <h1>Legit</h1>
+      <p>Amazon product analyzer</p>
+    </header>
+
+    <main class="popup-body">
+
+      <!-- Shown by popup.js when the active tab is an Amazon product page -->
+      <div id="current-page" class="current-page" style="display:none">
+        <div class="current-page-label">Current page</div>
+        <div id="current-title" class="current-title"></div>
+        <div id="current-verdict" class="current-verdict"></div>
+      </div>
+
+      <div class="field">
+        <label for="apiKey">Anthropic API Key</label>
+        <input
+          type="password"
+          id="apiKey"
+          placeholder="sk-ant-..."
+          autocomplete="off"
+          spellcheck="false"
+        >
+        <small>
+          Get one at <a href="https://console.anthropic.com" target="_blank">console.anthropic.com</a>.
+          Stored locally, never transmitted except to Anthropic.
+        </small>
+      </div>
+
+      <div class="field">
+        <label for="affiliateTag">Amazon Affiliate Tag <span class="optional">(optional)</span></label>
+        <input
+          type="text"
+          id="affiliateTag"
+          placeholder="yourtag-20"
+          autocomplete="off"
+        >
+        <small>Applied to Reddit alternative recommendations.</small>
+      </div>
+
+      <div class="field field-toggle">
+        <label for="enabled">Enable Legit on Amazon</label>
+        <input type="checkbox" id="enabled" checked>
+      </div>
+
+      <div class="btn-row">
+        <button id="save" class="btn-primary">Save Settings</button>
+        <button id="test-key" class="btn-secondary">Test Key</button>
+      </div>
+      <p id="status" class="status" aria-live="polite"></p>
+    </main>
+  </div>
+  <script src="dist/popup.js"></script>
+</body>
+</html>
